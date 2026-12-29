@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<title>The Last Village — Safari Edition</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050706;font-family:system-ui,Arial;color:#eee;touch-action:none}
+#game{display:block;width:100vw;height:100vh;background:#080b09}
+#hud{position:fixed;inset:0;pointer-events:none}
+.top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.panel{background:#07100dd9;border:1px solid #8b9a8255;border-radius:10px;padding:9px 12px;box-shadow:0 4px 20px #0008;font-size:12px}
+#objective{max-width:70%;line-height:1.4}
+#status{min-width:108px;text-align:right;line-height:1.6}
+#message{position:absolute;top:24%;left:50%;transform:translateX(-50%);text-align:center;width:90%;font-weight:700;font-size:clamp(16px,4vw,24px);text-shadow:0 2px 8px #000;opacity:0;transition:opacity .25s}
+#cross{position:absolute;left:50%;top:50%;width:9px;height:9px;border:1px solid #d8e0caaa;border-radius:50%;transform:translate(-50%,-50%)}
+#controls{position:absolute;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:auto}
+#stick{width:116px;height:116px;border-radius:50%;background:#aab8a51c;border:1px solid #dce8d355;position:relative;touch-action:none}
+#nub{position:absolute;width:48px;height:48px;border-radius:50%;background:#dce8d344;border:1px solid #fff7;left:33px;top:33px}
+.actions{display:flex;gap:10px;align-items:end}
+button{border:1px solid #dce8d377;color:#fff;background:#111c18d9;border-radius:14px;padding:13px 14px;font-weight:700;min-width:62px;min-height:54px;touch-action:none}
+button:active{background:#52634e}
+#overlay{position:fixed;inset:0;background:radial-gradient(ellipse at center,#15201b 0,#050706 72%);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+.card{max-width:520px;background:#0a100deF;border:1px solid #87947b66;border-radius:18px;padding:26px 22px;box-shadow:0 20px 80px #000b}
+h1{font-family:Georgia,serif;letter-spacing:2px;margin:0 0 8px;color:#d5dfc7;font-size:clamp(28px,8vw,48px)}
+.sub{color:#aab7a4;line-height:1.55;font-size:14px}
+#start{margin-top:18px;background:#344b38;border:1px solid #a8b99c;padding:14px 26px;font-size:15px}
+.small{font-size:11px;color:#879287;margin-top:14px}
+@media(min-width:800px){#controls{padding:0 40px 22px}#stick{width:130px;height:130px}#nub{left:39px;top:39px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div class="panel" id="objective">OBJECTIVE<br>Find the 3 shrine seals.</div>
+  <div class="panel" id="status">HEALTH ▰▰▰<br>SEALS 0/3<br>LIGHT ON</div>
+ </div>
+ <div id="cross"></div><div id="message"></div>
+ <div id="controls">
+  <div id="stick"><div id="nub"></div></div>
+  <div class="actions"><button id="sound">SOUND<br>ON</button><button id="hide">HIDE</button><button id="light">LIGHT<br>ON</button><button id="use">USE</button></div>
+ </div>
+</div>
+<div id="overlay">
+ <div class="card">
+  <h1>THE LAST<br>VILLAGE</h1>
+  <div class="sub">VERSION 2 · FIRST-PERSON SURVIVAL HORROR<br><br>You wake in a deserted village beneath a moonless sky. Explore a larger village, hide in marked shelters, find three shrine seals and reach the old gate. The creature is hunting you.</div>
+  <button id="start">ENTER THE VILLAGE</button>
+  <div class="small">Mobile controls: joystick to move · drag to look · HIDE near a hiding place · LIGHT · USE</div>
+ </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay'),msg=document.getElementById('message');
+const status=document.getElementById('status'),objective=document.getElementById('objective');
+let W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+function resize(){W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const map=[
+"1111111111111111",
+"1000000000000001",
+"1000100000001001",
+"1010100111010101",
+"1000100000010001",
+"1100101100010101",
+"1000001000000001",
+"1011001001110101",
+"1000000001000001",
+"1011100100011101",
+"1000000100000001",
+"1001100001100001",
+"1000000000000001",
+"1111111111111111"
+];
+const seals=[{x:3.5,y:3.5},{x:12.5,y:5.5},{x:7.5,y:10.5}];
+const gate={x:14.5,y:1.5};
+const hidingSpots=[{x:5.5,y:7.5},{x:10.5,y:3.5},{x:13.5,y:10.5}];
+let p={x:1.7,y:1.7,a:0},monster={x:10.8,y:9.8},health=3,got=0,light=true,started=false,won=false,lost=false,flash=0,last=0,moveX=0,moveY=0,drag=null,lookId=null;
+let hidden=false,soundOn=true,audio=null,hum=null,threatOsc=null;
+const FOV=Math.PI/3,depth=18;
+function wall(x,y){let ix=Math.floor(x),iy=Math.floor(y);return !map[iy]||map[iy][ix]!=='0'}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function say(t){msg.textContent=t;msg.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>msg.style.opacity=0,1600)}
+function updateHud(){status.innerHTML='HEALTH '+('▰'.repeat(health))+'<br>SEALS '+got+'/3<br>LIGHT '+(light?'ON':'OFF')+(hidden?'<br>HIDDEN':'');objective.innerHTML=got===3?'OBJECTIVE<br>Reach the old gate.':'OBJECTIVE<br>Find the '+(3-got)+' remaining shrine seal'+(got===2?'':'s')+'.'}
+function ray(angle){let d=0,step=.025;while(d<depth){d+=step;let x=p.x+Math.cos(angle)*d,y=p.y+Math.sin(angle)*d;if(wall(x,y))return d}return depth}
+function draw(){
+ ctx.fillStyle='#111a17';ctx.fillRect(0,0,W,H/2);ctx.fillStyle='#171612';ctx.fillRect(0,H/2,W,H/2);
+ // distant fog and horizon
+ let sky=ctx.createLinearGradient(0,0,0,H/2);sky.addColorStop(0,'#030706');sky.addColorStop(1,'#26352b');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H/2);
+ let floor=ctx.createLinearGradient(0,H/2,0,H);floor.addColorStop(0,'#29291f');floor.addColorStop(1,'#080a08');ctx.fillStyle=floor;ctx.fillRect(0,H/2,W,H/2);
+ const cols=Math.ceil(W/3),zbuf=[];
+ for(let i=0;i<cols;i++){let a=p.a-FOV/2+(i/cols)*FOV,d=ray(a)*Math.cos(a-p.a);zbuf[i]=d;let h=Math.min(H*1.5,H/(d*.82));let shade=Math.max(10,105-d*7);if(!light)shade*=.38;let side=(Math.floor((p.x+Math.cos(a)*d)*3)+Math.floor((p.y+Math.sin(a)*d)*3))%2?0.78:1;
+ let fog=Math.min(.9,d/13);shade=shade*side*(1-fog*.8);
+ ctx.fillStyle=`rgb(${Math.floor(shade*.72)},${Math.floor(shade*.88)},${Math.floor(shade*.72)})`;ctx.fillRect(i*3,(H-h)/2,3,h);
+ }
+ // billboard objects
+ function sprite(x,y,color,size,label){
+  let dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy),ang=Math.atan2(dy,dx)-p.a;while(ang>Math.PI)ang-=2*Math.PI;while(ang< -Math.PI)ang+=2*Math.PI;
+  if(Math.abs(ang)>FOV*.7||d<.2)return;let sx=(.5+ang/FOV)*W,sh=Math.min(H*1.1,H*size/d),sy=H/2-sh/2;
+  if(ray(p.a+ang)<d-.25)return;
+  let alpha=light?Math.max(.2,1-d/16):Math.max(.08,.35-d/24);
+  ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(sx,sy+sh*.46,sh*.22,sh*.48,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#080908';ctx.beginPath();ctx.arc(sx,sy+sh*.2,sh*.13,0,Math.PI*2);ctx.fill();
+  if(label){ctx.fillStyle='#d4d8bd';ctx.font=`bold ${Math.max(10,sh*.12)}px system-ui`;ctx.textAlign='center';ctx.fillText(label,sx,sy-6)}
+  ctx.globalAlpha=1;
+ }
+ seals.forEach((s,i)=>{if(!s.taken)sprite(s.x,s.y,'#c4a85c',.65,'✦')});
+ sprite(gate.x,gate.y,got===3?'#8bba8a':'#493b2a',1.2,'GATE');
+ hidingSpots.forEach(s=>sprite(s.x,s.y,'#4b5a43',.55,'HIDE'));
+ sprite(monster.x,monster.y,'#111713',1.45,'');
+ // darkness vignette
+ let g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.12,W/2,H/2,Math.max(W,H)*.7);g.addColorStop(0,light?'#0000':'#0008');g.addColorStop(1,light?'#000b':'#000f');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ if(flash>0){ctx.fillStyle=`rgba(180,20,12,${flash})`;ctx.fillRect(0,0,W,H)}
+}
+function move(dt){
+ let speed=hidden?0:2.15,forward=moveY*speed*dt,side=moveX*speed*dt;
+ let nx=p.x+Math.cos(p.a)*forward+Math.cos(p.a+Math.PI/2)*side,ny=p.y+Math.sin(p.a)*forward+Math.sin(p.a+Math.PI/2)*side;
+ if(!wall(nx,p.y))p.x=nx;if(!wall(p.x,ny))p.y=ny;
+ let d=dist(p,monster);
+ if(d<8&&!hidden){
+  let ang=Math.atan2(p.y-monster.y,p.x-monster.x);
+  let v=(d<2.3?1.5:.85)*dt;
+  let mx=monster.x+Math.cos(ang)*v,my=monster.y+Math.sin(ang)*v;
+  if(!wall(mx,monster.y))monster.x=mx;
+  if(!wall(monster.x,my))monster.y=my;
+ }
+ if(d<.8&&!hidden&&Date.now()-lastHit>1900){health--;lastHit=Date.now();flash=.55;say('The presence found you. Keep moving!');updateHud();if(health<=0)end(false)}
+ if(d>8){monster.x+=Math.sin(Date.now()/1800)*.0007;monster.y+=Math.cos(Date.now()/1600)*.0007}
+}
+let lastHit=0;
+function interact(){
+ let near=null,nd=1.35;
+ seals.forEach(s=>{if(!s.taken&&dist(p,s)<nd){near=s;nd=dist(p,s)}});
+ if(near){near.taken=true;got++;say('Shrine seal collected.');updateHud();return}
+ if(dist(p,gate)<1.8){if(got===3)end(true);else say('The gate is sealed. Find all three shrine seals.');return}
+ say('Nothing nearby to use.');
+}
+function toggleHide(){
+ if(hidden){hidden=false;say('You leave your hiding place.');return}
+ let spot=hidingSpots.find(s=>dist(p,s)<1.45);
+ if(spot){hidden=true;moveX=moveY=0;say('You are hidden. Stay quiet.');}
+ else say('Find a marked hiding place first.');
+}
+function startAudio(){
+ if(!soundOn)return;
+ try{
+  audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+  if(audio.state==='suspended')audio.resume();
+  if(!hum){
+   hum=audio.createOscillator();let gain=audio.createGain();hum.type='sine';hum.frequency.value=48;gain.gain.value=.018;hum.connect(gain).connect(audio.destination);hum.start();
+   threatOsc=audio.createOscillator();let tg=audio.createGain();threatOsc.type='triangle';threatOsc.frequency.value=67;tg.gain.value=.008;threatOsc.connect(tg).connect(audio.destination);threatOsc.start();
+  }
+ }catch(e){}
+}
+function toggleSound(){
+ soundOn=!soundOn;
+ document.getElementById('sound').innerHTML='SOUND<br>'+(soundOn?'ON':'OFF');
+ if(soundOn)startAudio();
+ else if(audio){try{audio.suspend()}catch(e){}}
+}
+function end(win){won=win;lost=!win;started=false;overlay.style.display='flex';overlay.querySelector('h1').innerHTML=win?'YOU ESCAPED':'THE VILLAGE CLAIMED YOU';overlay.querySelector('.sub').innerHTML=win?'The old gate opens. You made it out of the village.':'Your journey ends here. The village remains silent.';document.getElementById('start').textContent='PLAY AGAIN'}
+function loop(t){let dt=Math.min(.05,(t-(last||t))/1000);last=t;if(started){move(dt);draw();if(flash>0)flash=Math.max(0,flash-dt*1.4)}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+document.getElementById('start').onclick=()=>{startAudio();if(won||lost){p={x:1.7,y:1.7,a:0};monster={x:10.8,y:9.8};seals.forEach(s=>s.taken=false);health=3;got=0;light=true;won=lost=false}started=true;hidden=false;overlay.style.display='none';updateHud();say('Find the shrine seals. Listen carefully.')};
+document.getElementById('light').onclick=()=>{light=!light;document.getElementById('light').innerHTML='LIGHT<br>'+(light?'ON':'OFF');updateHud()};
+document.getElementById('use').onclick=interact;
+document.getElementById('hide').onclick=toggleHide;
+document.getElementById('sound').onclick=toggleSound;
+const stick=document.getElementById('stick'),nub=document.getElementById('nub');
+function setStick(e){let r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,m=Math.hypot(dx,dy),lim=38;if(m>lim){dx=dx/m*lim;dy=dy/m*lim}moveX=dx/lim;moveY=-dy/lim;nub.style.transform=`translate(${dx}px,${dy}px)`}
+stick.addEventListener('pointerdown',e=>{stick.setPointerCapture(e.pointerId);setStick(e)});
+stick.addEventListener('pointermove',e=>{if(e.buttons)setStick(e)});
+function release(){moveX=moveY=0;nub.style.transform=''}
+stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);
+canvas.addEventListener('pointerdown',e=>{if(e.clientX>W*.38){drag=e.clientX;lookId=e.pointerId;canvas.setPointerCapture(e.pointerId)}});
+canvas.addEventListener('pointermove',e=>{if(drag!==null&&e.pointerId===lookId){p.a+=(e.clientX-drag)*.006;drag=e.clientX}});
+canvas.addEventListener('pointerup',()=>{drag=null;lookId=null});canvas.addEventListener('pointercancel',()=>{drag=null;lookId=null});
+addEventListener('keydown',e=>{if(e.key==='w'||e.key==='ArrowUp')moveY=1;if(e.key==='s'||e.key==='ArrowDown')moveY=-1;if(e.key==='a'||e.key==='ArrowLeft')moveX=-1;if(e.key==='d'||e.key==='ArrowRight')moveX=1;if(e.key==='e')interact();if(e.key==='f'){light=!light;updateHud()}});
+addEventListener('keyup',e=>{if(['w','s','ArrowUp','ArrowDown'].includes(e.key))moveY=0;if(['a','d','ArrowLeft','ArrowRight'].includes(e.key))moveX=0});
+updateHud();
+})();
+</script>
+</body></html>
